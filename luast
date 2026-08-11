@@ -242,7 +242,7 @@ local CLIB_REGISTRY = {
     ["lua-bcrypt"] = "bcrypt",
     ["mote.crypto_c"] = {
         name = "mote_crypto",
-        url = "https://github.com/luanvil/mote.git",
+        url = "https://github.com/Owloops/mote.git",
         type = "git",
         sources = { "mote/crypto/hashings.c", "mote/crypto/sha256.c", "mote/crypto/hmac_sha256.c", "mote/crypto/randombytes.c" },
         incdirs = { "mote/crypto" },
@@ -251,7 +251,7 @@ local CLIB_REGISTRY = {
     },
     ["mote.poll_c"] = {
         name = "mote_poll",
-        url = "https://github.com/luanvil/mote.git",
+        url = "https://github.com/Owloops/mote.git",
         type = "git",
         sources = { "mote/poll.c" },
         luaopen = "mote_poll_c",
