@@ -35,41 +35,44 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 echo "Downloading DNSHE Tool v${VERSION}..."
+
 if command -v curl >/dev/null 2>&1; then
     curl -fL "$BASE_URL/$FILE" -o "$TMP/$FILE"
-    curl -fL "$BASE_URL/SHA256SUMS.txt" -o "$TMP/SHA256SUMS.txt" || true
+    curl -fL "$BASE_URL/SHA256SUMS.txt" -o "$TMP/SHA256SUMS.txt"
 else
     wget -O "$TMP/$FILE" "$BASE_URL/$FILE"
-    wget -O "$TMP/SHA256SUMS.txt" "$BASE_URL/SHA256SUMS.txt" || true
+    wget -O "$TMP/SHA256SUMS.txt" "$BASE_URL/SHA256SUMS.txt"
 fi
 
 cd "$TMP"
 
-if [ -s SHA256SUMS.txt ]; then
-    EXPECTED="$(grep "$FILE" SHA256SUMS.txt | head -n 1 | awk '{print $1}')"
-    if [ -n "$EXPECTED" ]; then
-        ACTUAL="$(sha256sum "$FILE" | awk '{print $1}')"
-        if [ "$EXPECTED" != "$ACTUAL" ]; then
-            echo "Checksum verification failed!"
-            exit 1
-        fi
-        echo "SHA256 verification successful."
-    else
-        echo "No checksum entry found for $FILE; skipping verification."
-    fi
+EXPECTED="$(grep -F "$FILE" SHA256SUMS.txt | head -n 1 | awk '{print $1}')"
+
+if [ -z "$EXPECTED" ]; then
+    echo "Checksum entry not found for $FILE"
+    exit 1
 fi
+
+ACTUAL="$(sha256sum "$FILE" | awk '{print $1}')"
+
+if [ "$EXPECTED" != "$ACTUAL" ]; then
+    echo "Checksum verification failed!"
+    exit 1
+fi
+
+echo "SHA256 verification successful."
 
 mkdir extracted
 tar -xzf "$FILE" -C extracted
 
 BIN="$(find extracted -type f -name 'dnshe-tool' -print -quit)"
+
 if [ -z "$BIN" ]; then
     BIN="$(find extracted -type f -perm -u+x -print -quit)"
 fi
 
 if [ -z "$BIN" ]; then
     echo "Could not find executable in archive."
-    echo "Archive contents:"
     find extracted -type f
     exit 1
 fi
@@ -92,6 +95,6 @@ echo "DNSHE Tool installed to: $DEST/dnshe-tool"
 echo "Run: dnshe-tool --version"
 
 if [ "$DEST" = "$HOME/.local/bin" ]; then
-    echo "If command is not found, add this to your shell profile:"
+    echo 'Add this to your shell profile if needed:'
     echo 'export PATH="$HOME/.local/bin:$PATH"'
 fi

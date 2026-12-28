@@ -10,22 +10,31 @@ New-Item -ItemType Directory -Force -Path $Temp | Out-Null
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 
 Write-Host "Downloading DNSHE Tool v$Version..."
+
 Invoke-WebRequest "$Base/$File" -OutFile "$Temp\$File"
 Invoke-WebRequest "$Base/SHA256SUMS.txt" -OutFile "$Temp\SHA256SUMS.txt"
 
 $ExpectedLine = Select-String -Path "$Temp\SHA256SUMS.txt" -Pattern ([regex]::Escape($File)) | Select-Object -First 1
-if ($ExpectedLine) {
-    $Expected = ($ExpectedLine.Line -split '\s+')[0]
-    $Actual = (Get-FileHash "$Temp\$File" -Algorithm SHA256).Hash.ToLower()
-    if ($Expected.ToLower() -ne $Actual) {
-        throw "SHA256 verification failed!"
-    }
-    Write-Host "SHA256 verification successful."
+
+if (-not $ExpectedLine) {
+    throw "Checksum entry not found for $File"
 }
+
+$Expected = ($ExpectedLine.Line -split '\s+')[0]
+$Actual = (Get-FileHash "$Temp\$File" -Algorithm SHA256).Hash.ToLower()
+
+if ($Expected.ToLower() -ne $Actual) {
+    throw "SHA256 verification failed!"
+}
+
+Write-Host "SHA256 verification successful."
 
 Expand-Archive "$Temp\$File" -DestinationPath $Temp -Force
 
-$Exe = Get-ChildItem $Temp -Filter "dnshe-tool.exe" -Recurse | Select-Object -First 1
+$Exe = Get-ChildItem $Temp -Filter "dnshe-tool.exe" -Recurse |
+    Where-Object { $_.FullName -ne "$InstallDir\dnshe-tool.exe" } |
+    Select-Object -First 1
+
 if (-not $Exe) {
     throw "dnshe-tool.exe was not found in the archive."
 }
@@ -33,8 +42,10 @@ if (-not $Exe) {
 Copy-Item $Exe.FullName "$InstallDir\dnshe-tool.exe" -Force
 
 $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
+
 if (($UserPath -split ';') -notcontains $InstallDir) {
-    [Environment]::SetEnvironmentVariable("Path", (($UserPath.TrimEnd(';') + ";" + $InstallDir).Trim(';')), "User")
+    $NewPath = (($UserPath.TrimEnd(';') + ";" + $InstallDir).Trim(';'))
+    [Environment]::SetEnvironmentVariable("Path", $NewPath, "User")
 }
 
 Write-Host "DNSHE Tool installed successfully!"
