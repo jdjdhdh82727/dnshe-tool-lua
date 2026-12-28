@@ -1,0 +1,155 @@
+
+name: Build and Release DNSHE Lua CLI
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag, for example v1.0.0"
+        required: true
+        type: string
+      github_token:
+        description: "Optional GitHub Personal Access Token"
+        required: false
+        type: string
+
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.platform }}
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-arm64
+            platform: linux-arm64
+            extension: tar.gz
+
+          - target: linux-x86_64
+            platform: linux-amd64
+            extension: tar.gz
+
+          - target: windows-x86_64
+            platform: windows-amd64
+            extension: zip
+
+          - target: darwin-arm64
+            platform: darwin-arm64
+            extension: tar.gz
+
+          - target: darwin-x86_64
+            platform: darwin-amd64
+            extension: tar.gz
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build standalone Lua executable
+        uses: Owloops/luast@main
+        with:
+          output: dnshe-tool-${{ matrix.platform }}
+          main: dnshe-tool.lua
+          lua-version: "5.4.8"
+          targets: ${{ matrix.target }}
+          rocks: argparse lua-cjson luasocket luasec
+
+      - name: Package executable
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="${RELEASE_TAG#v}"
+          fi
+
+          BIN="dnshe-tool-${PLATFORM}"
+          mkdir -p dist stage
+
+          FOUND="$(find . -type f \( \
+            -name "$BIN" -o \
+            -name "$BIN.exe" \
+            \) \
+            -not -path './.git/*' \
+            -not -path './stage/*' \
+            -print -quit)"
+
+          if [[ -z "$FOUND" ]]; then
+            echo "Executable not found: $BIN"
+            exit 1
+          fi
+
+          if [[ "$PLATFORM" == windows-* ]]; then
+            cp "$FOUND" stage/dnshe-tool.exe
+            zip -j "dist/dnshe-tool-${VERSION}-${PLATFORM}.zip" \
+              stage/dnshe-tool.exe
+          else
+            cp "$FOUND" stage/dnshe-tool
+            chmod +x stage/dnshe-tool
+            tar -czf \
+              "dist/dnshe-tool-${VERSION}-${PLATFORM}.tar.gz" \
+              -C stage dnshe-tool
+          fi
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dnshe-tool-${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: dnshe-tool-*
+          merge-multiple: true
+
+      - name: Generate SHA256 checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum *.tar.gz *.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Mask optional manual token
+        if: ${{ inputs.github_token != '' }}
+        run: echo "::add-mask::${TOKEN}"
+        env:
+          TOKEN: ${{ inputs.github_token }}
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || inputs.release_tag }}
+          name: DNSHE Lua CLI ${{ github.ref_type == 'tag' && github.ref_name || inputs.release_tag }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          files: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/SHA256SUMS.txt
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ inputs.github_token || github.token }}
